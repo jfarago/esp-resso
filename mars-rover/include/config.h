@@ -49,7 +49,7 @@ constexpr uint32_t EXPLORE_READ_MS = 60;        // distance read interval (each 
 constexpr uint32_t EXPLORE_BACKUP_MS = 600;     // reverse after hitting the buffer, before turning
 constexpr uint32_t EXPLORE_TURN_MIN_MS = 300;   // always turn at least this long
 constexpr uint32_t EXPLORE_TURN_MAX_MS = 5000;  // give up (stop) if still blocked after this long turning
-constexpr float EXPLORE_CLEAR_MARGIN_IN = 6.0f; // turn until clearance exceeds buffer + this
+constexpr float EXPLORE_CLEAR_MARGIN_IN = 18.0f; // turn until clearance exceeds buffer + this
 // After backing up it looks around before turning: spins right for LOOK_MS, then left for 2 x LOOK_MS,
 // and turns toward the side with more clearance (alternating from last time if within LOOK_TIE_IN).
 constexpr uint32_t EXPLORE_LOOK_MS = 350;
