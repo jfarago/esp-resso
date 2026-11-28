@@ -6,8 +6,10 @@
 #include "distance.h"
 #include "drivemode.h"
 #include "light.h"
+#include "mission.h"
 #include "motors.h"
 #include "netlog.h"
+#include "odometer.h"
 #include "power.h"
 
 namespace commands {
@@ -18,25 +20,9 @@ bool moving = false;
 uint32_t moveStart = 0, moveMs = 0;
 float curL = 0, curR = 0;
 bool wasConnected = false;
-float ipsFull = INCHES_PER_SEC_FULL;  // inches per second at 100% power
-float odoL = 0, odoR = 0;             // inches per side, signed (forward positive)
-float odoTotal = 0;                   // inches travelled regardless of direction
 Preferences prefs;
 
-// Adds the in-progress move (as far as it got) to the odometer.
-void account(uint32_t now) {
-  if (!moving) return;
-  uint32_t el = min(now - moveStart, moveMs);
-  float s = el / 1000.0f;
-  odoL += curL * ipsFull * s;
-  odoR += curR * ipsFull * s;
-  odoTotal += (fabsf(curL) + fabsf(curR)) / 2 * ipsFull * s;
-  moveMs -= el;  // rebase so the same time is never counted twice
-  moveStart = now;
-}
-
 void startMove(uint32_t now, float l, float r, uint32_t ms) {
-  account(now);
   motors::set(l, r);
   curL = l;
   curR = r;
@@ -45,20 +31,10 @@ void startMove(uint32_t now, float l, float r, uint32_t ms) {
   moving = true;
 }
 
-// Odometer lives in NVS ("rover" namespace), which a normal flash does not erase. Saved when a move ends.
-void saveOdo() {
-  prefs.putFloat("odoL", odoL);
-  prefs.putFloat("odoR", odoR);
-  prefs.putFloat("odoT", odoTotal);
-}
-
 void stopMove() {
-  bool was = moving;
-  account(millis());
   motors::stop();
   curL = curR = 0;
   moving = false;
-  if (was) saveOdo();
 }
 
 void help() {
@@ -72,6 +48,11 @@ void help() {
       "  d <speed> <inches>      drive a distance (negative inches = backward), uses calibration\n"
       "  cal <speed> <ms> <in>   calibrate: you drove <speed>% for <ms> and it went <in> inches\n"
       "  odo [reset]             distance travelled estimate\n"
+      "  sol                     mission sol, sol clock and today's totals\n"
+      "  log [n]                 last n mission log entries (default 20)\n"
+      "  log sol <n>             mission log entries from sol n\n"
+      "  note <text>             add your own mission log entry\n"
+      "  mission land [confirm]  start the mission; confirm restarts it and clears the log\n"
       "  dist                    distance ahead from the VL53L0X\n"
       "  lux                     left/right light levels from the BH1750s\n"
       "  cfg [reset]             show all saved settings (cal, buf, arc); reset restores defaults\n"
@@ -94,8 +75,9 @@ bool parseFloat(const char* tok, float& v) {
 }
 
 void printOdo() {
+  float l = odometer::leftIn(), r = odometer::rightIn();
   netlog::out.printf("odo: net %.1f in (L %.1f, R %.1f), total %.1f in, cal %.2f in/s at 100%%\n",
-                     (odoL + odoR) / 2, odoL, odoR, odoTotal, ipsFull);
+                     (l + r) / 2, l, r, odometer::totalIn(), odometer::inchesPerSecFull());
 }
 
 bool parseInt(const char* tok, long& v) {
@@ -151,6 +133,7 @@ void handle(const char* line, uint32_t now) {
     }
     stopMove();
     drivemode::set(drivemode::Mode::Stop, now);
+    mission::event("Entering deep sleep for %.1f min", min);
     netlog::out.printf("ok deepsleep %.1f min (offline until it reboots)\n", min);
     power::deepSleep((uint32_t)(min * 60000.0f));
   }
@@ -159,6 +142,43 @@ void handle(const char* line, uint32_t now) {
     stopMove();
     drivemode::set(drivemode::Mode::Sleep, now);
     netlog::out.println("ok sleep (send stop, explore or a move command to wake)");
+    return;
+  }
+  // Mission commands never interrupt driving.
+  if (!strcmp(cmd, "sol")) {
+    if (n != 0) { netlog::out.println("err: usage: sol"); return; }
+    mission::printStatus();
+    return;
+  }
+  if (!strcmp(cmd, "log")) {
+    long v = MISSION_LOG_DEFAULT_LINES;
+    if (n == 2 && !strcmp(args[0], "sol") && parseInt(args[1], v) && v >= 0 && v <= 100000) {
+      mission::printLog((int)v, MISSION_LOG_MAX_LINES);
+    } else if (n == 0 || (n == 1 && parseInt(args[0], v) && v > 0)) {
+      mission::printLog(-1, (int)min(v, (long)MISSION_LOG_MAX_LINES));
+    } else {
+      netlog::out.println("err: usage: log [n]  or  log sol <n>");
+    }
+    return;
+  }
+  if (!strcmp(cmd, "note")) {
+    const char* text = line + (cmd - buf) + strlen("note");  // the untokenized rest of the line
+    while (*text == ' ' || *text == '\t') text++;
+    if (!*text) { netlog::out.println("err: usage: note <text>"); return; }
+    mission::event("NOTE: %s", text);
+    return;
+  }
+  if (!strcmp(cmd, "mission")) {
+    bool confirm = n == 2 && !strcmp(args[1], "confirm");
+    if ((n != 1 && !confirm) || strcmp(args[0], "land")) {
+      netlog::out.println("err: usage: mission land [confirm]");
+    } else if (mission::landed() && !confirm) {
+      netlog::out.println("err: already landed. `mission land confirm` starts over and CLEARS the log");
+    } else if (!(mission::landed() ? mission::relandAndClear() : mission::land())) {
+      netlog::out.println("err: no network time yet, try again shortly");
+    } else {
+      netlog::out.println("ok mission landed");
+    }
     return;
   }
   // Any other command (manual driving etc.) takes over from explore/sleep.
@@ -191,7 +211,7 @@ void handle(const char* line, uint32_t now) {
   }
   if (!strcmp(cmd, "cfg")) {
     if (n == 1 && !strcmp(args[0], "reset")) {
-      ipsFull = INCHES_PER_SEC_FULL;
+      odometer::setInchesPerSecFull(INCHES_PER_SEC_FULL);
       distance::setBufferIn(DIST_BUFFER_IN);
       drivemode::setSeekArc(SEEK_ARC);
       prefs.remove("ips");
@@ -202,7 +222,7 @@ void handle(const char* line, uint32_t now) {
       netlog::out.println("err: usage: cfg [reset]");
       return;
     }
-    netlog::out.printf("cfg: cal %.2f in/s at 100%%, buf %.2f in, arc %.2f\n", ipsFull, distance::bufferIn(),
+    netlog::out.printf("cfg: cal %.2f in/s at 100%%, buf %.2f in, arc %.2f\n", odometer::inchesPerSecFull(), distance::bufferIn(),
                        drivemode::seekArc());
     return;
   }
@@ -248,9 +268,7 @@ void handle(const char* line, uint32_t now) {
   }
   if (!strcmp(cmd, "odo")) {
     if (n == 1 && !strcmp(args[0], "reset")) {
-      account(now);
-      odoL = odoR = odoTotal = 0;
-      saveOdo();
+      odometer::reset();
       netlog::out.println("ok odo reset");
     } else if (n != 0) {
       netlog::out.println("err: usage: odo [reset]");
@@ -267,9 +285,10 @@ void handle(const char* line, uint32_t now) {
       netlog::out.println("err: usage: cal <speed 1-100> <ms> <inches>  (all > 0)");
       return;
     }
-    ipsFull = in / (ms / 1000.0f) / (sp / 100.0f);
-    prefs.putFloat("ips", ipsFull);
-    netlog::out.printf("ok cal: %.2f in/s at 100%% (saved)\n", ipsFull);
+    float cal = in / (ms / 1000.0f) / (sp / 100.0f);
+    odometer::setInchesPerSecFull(cal);
+    prefs.putFloat("ips", cal);
+    netlog::out.printf("ok cal: %.2f in/s at 100%% (saved)\n", cal);
     return;
   }
   if (!strcmp(cmd, "d")) {
@@ -279,7 +298,7 @@ void handle(const char* line, uint32_t now) {
       netlog::out.println("err: usage: d <speed 1-100> <inches>  (negative inches = backward)");
       return;
     }
-    float ips = ipsFull * sp / 100.0f;
+    float ips = odometer::inchesPerSecFull() * sp / 100.0f;
     float ms = fabsf(in) / ips * 1000.0f;
     bool clamped = ms > MOVE_MAX_MS;
     if (clamped) ms = MOVE_MAX_MS;
@@ -330,14 +349,11 @@ bool isMoving() { return moving; }
 
 void begin() {
   prefs.begin("rover", false);
-  ipsFull = prefs.getFloat("ips", INCHES_PER_SEC_FULL);
+  odometer::setInchesPerSecFull(prefs.getFloat("ips", INCHES_PER_SEC_FULL));
   distance::setBufferIn(prefs.getFloat("buf", DIST_BUFFER_IN));
   drivemode::setSeekArc(prefs.getFloat("arc", SEEK_ARC));
-  odoL = prefs.getFloat("odoL", 0);
-  odoR = prefs.getFloat("odoR", 0);
-  odoTotal = prefs.getFloat("odoT", 0);
   netlog::out.printf("[commands] buffer %.2f in\n", distance::bufferIn());
-  netlog::out.printf("[commands] calibration %.2f in/s at 100%%\n", ipsFull);
+  netlog::out.printf("[commands] calibration %.2f in/s at 100%%\n", odometer::inchesPerSecFull());
 }
 
 void loop(uint32_t now) {

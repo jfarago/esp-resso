@@ -1,6 +1,7 @@
 #include "motors.h"
 #include <Arduino.h>
 #include "config.h"
+#include "odometer.h"
 
 namespace motors {
 
@@ -31,12 +32,14 @@ void set(float left, float right) {
   drive(PIN_MOT_AIN1, PIN_MOT_AIN2, PIN_MOT_PWMA, MOTOR_LEFT_INVERT ? -left : left);
   drive(PIN_MOT_BIN1, PIN_MOT_BIN2, PIN_MOT_PWMB, MOTOR_RIGHT_INVERT ? -right : right);
   digitalWrite(PIN_MOT_STBY, HIGH);
+  odometer::motorsChanged(left, right);
 }
 
 void stop() {
   drive(PIN_MOT_AIN1, PIN_MOT_AIN2, PIN_MOT_PWMA, 0);
   drive(PIN_MOT_BIN1, PIN_MOT_BIN2, PIN_MOT_PWMB, 0);
   digitalWrite(PIN_MOT_STBY, LOW);
+  odometer::motorsChanged(0, 0);
 }
 
 }  // namespace motors

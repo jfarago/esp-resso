@@ -6,9 +6,11 @@
 #include "light.h"
 #include <Wire.h>
 #include "commands.h"
+#include "mission.h"
 #include "motors.h"
 #include "net.h"
 #include "netlog.h"
+#include "odometer.h"
 #include "ota.h"
 #include "power.h"
 #include <esp_sleep.h>
@@ -67,6 +69,7 @@ static void onModeEnter(Mode m) {
       netlog::out.printf("[mode] battery critical (%.2f V), deep sleeping %lu min to charge\n", battery::volts(),
                          (unsigned long)(LOWBATT_SLEEP_MS / 60000));
       drivemode::set(drivemode::Mode::Stop, millis());  // also stops the motors
+      mission::event("Battery critical, %.2f V. Entering deep sleep", battery::volts());
       lowBattSleep = true;
       power::deepSleep(LOWBATT_SLEEP_MS);
     default: break;
@@ -153,8 +156,10 @@ void setup() {
   net::begin();
   power::begin();
   power::sensorsWake();
+  odometer::begin();
   motors::begin();
   commands::begin();
+  mission::begin();
 }
 
 void loop() {
@@ -165,6 +170,8 @@ void loop() {
   commands::loop(now);
   drivemode::loop(now);
   battery::update(now);
+  odometer::loop(now);
+  mission::loop(now);
   updateMode();
   logBattery(now);
   motorSelfTest(now);

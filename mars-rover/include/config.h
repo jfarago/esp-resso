@@ -98,6 +98,19 @@ constexpr uint32_t MOVE_MAX_MS = 10000;  // longest single move; longer requests
 // Default from a measured run: 50% for 7400 ms = 20 in. Override at runtime with the `cal` command (saved to flash).
 constexpr float INCHES_PER_SEC_FULL = 20.0f / 7.4f / 0.5f;
 
+constexpr uint32_t ODO_SAVE_MS = 60000;  // save the odometer this often during a long drive
+
+// Sols and the mission log (see mission.cpp). To test sol summaries, temporarily shorten SOL_SECONDS.
+constexpr uint32_t SOL_SECONDS = 88775;             // one Mars sol: 24 h 39 m 35 s
+#define NTP_SERVER_1 "pool.ntp.org"
+#define NTP_SERVER_2 "time.nist.gov"
+constexpr uint32_t MISSION_BOOT_WAIT_MS = 20000;    // longest the boot entry waits for network time
+constexpr uint32_t MISSION_TICK_MS = 1000;
+constexpr uint32_t MISSION_SAVE_MS = 300000;        // save changed sol totals this often
+constexpr size_t MISSION_LOG_FILE_BYTES = 65536;    // two files are kept, the older one is dropped
+constexpr int MISSION_LOG_DEFAULT_LINES = 20;
+constexpr int MISSION_LOG_MAX_LINES = 100;
+
 // Battery: BAT+ -> 220k -> PIN_VBAT -> 220k -> GND (ratio 2). A 100 nF cap from PIN_VBAT to GND
 // steadies the ADC reading. Same wiring as ro-system-monitor; see ../lib/battery.
 constexpr float VBAT_DIVIDER = 2.0f;

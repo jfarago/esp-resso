@@ -3,6 +3,7 @@
 #include "config.h"
 #include "distance.h"
 #include "light.h"
+#include "mission.h"
 #include "motors.h"
 #include "netlog.h"
 #include "power.h"
@@ -28,6 +29,8 @@ uint8_t boxedTries = 0;  // consecutive turns that timed out without finding a w
 uint32_t lastObstacleAt = 0;
 uint8_t failures = 0;  // consecutive failed sensor reads
 bool paused = false;   // motors stopped because of a failed read
+uint32_t runStart = 0;      // current explore/seek run, for its mission log entry
+uint32_t runObstacles = 0;
 
 // Seek state
 float steerL = 1, steerR = 1;     // forward-phase wheel scaling toward the brighter side
@@ -69,8 +72,15 @@ void enter(Phase p, uint32_t now) {
   applyPhase();
 }
 
-void finish() {
+// Logs the end of an explore or seek run. Call while `mode` is still the one that ran.
+void logRunEnd(const char* reason) {
+  mission::event("%s ended: %s. %.1f min, %lu obstacles", mode == Mode::Seek ? "Seek" : "Explore", reason,
+                 (millis() - runStart) / 60000.0f, (unsigned long)runObstacles);
+}
+
+void finish(const char* reason) {
   motors::stop();
+  logRunEnd(reason);
   mode = Mode::Stop;
   power::setForced(false);
 }
@@ -78,6 +88,8 @@ void finish() {
 // Called on each obstacle. Hitting several in a row within a short time means it is ping-ponging between
 // them, so the next turn is made much longer to head off somewhere new.
 void noteObstacle(uint32_t now) {
+  runObstacles++;
+  mission::obstacle();
   quickHits = (lastObstacleAt && now - lastObstacleAt < EXPLORE_QUICK_HIT_MS) ? quickHits + 1 : 0;
   lastObstacleAt = now;
   if (quickHits >= EXPLORE_QUICK_HITS) {
@@ -116,6 +128,7 @@ bool set(Mode m, uint32_t now) {
   if (m == Mode::Seek && !light::ready()) return false;
   if (m == mode) return true;
   motors::stop();
+  if (active()) logRunEnd(m == Mode::Explore ? "switched to explore" : m == Mode::Seek ? "switched to seek" : "stopped");
   mode = m;
   power::setForced(m == Mode::Sleep);
   if (m == Mode::Explore || m == Mode::Seek) {
@@ -123,6 +136,9 @@ bool set(Mode m, uint32_t now) {
     boxedTries = 0;
     paused = false;
     lastReadMs = now - EXPLORE_READ_MS;  // read right away
+    runStart = millis();
+    runObstacles = 0;
+    mission::event("%s started", m == Mode::Seek ? "Seek" : "Explore");
     steerL = steerR = 1;
   }
   if (m == Mode::Explore) {
@@ -169,7 +185,8 @@ void loop(uint32_t now) {
     paused = true;
     if (++failures >= 3) {
       log("sensor failing, stopping");
-      finish();
+      mission::event("FAULT: %s sensor failing", needLight && !needDist ? "light" : needDist && !needLight ? "distance" : "distance or light");
+      finish("sensor fault");
     }
     return;
   }
@@ -262,7 +279,9 @@ void loop(uint32_t now) {
         bestAt = now;
       } else if (now - bestAt >= SEEK_PLATEAU_MS) {
         log("brightness stopped improving at %.0f lux, parked", smoothAvg);
-        finish();
+        char why[40];
+        snprintf(why, sizeof(why), "parked in light at %.0f lux", smoothAvg);
+        finish(why);
       }
       break;
 
@@ -303,7 +322,7 @@ void loop(uint32_t now) {
         if (++boxedTries > EXPLORE_BOXED_RETRIES) {
           log("boxed in, no way out after retries, stopping");
           boxedTries = 0;
-          finish();
+          finish("boxed in");
         } else {
           log("boxed in, backing up to try again (%.0f)", float(boxedTries));
           enter(Phase::Backup, now);
