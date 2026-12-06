@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-A 6-wheel rocker-bogie Mars rover powered by an **ESP32** microcontroller, six **GA12-N20** micro metal gear motors, a **3.7V Li-ion/LiPo** battery with **CN3065 solar charging**, and dual **BH1750** light sensors for autonomous sun-seeking and battery recharging.
+A 6-wheel rocker-bogie Mars rover powered by an **ESP32** microcontroller, six **GA12-N20** micro metal gear motors, a **3.7V Li-ion/LiPo** battery with **CN3065 solar charging**, dual **BH1750** light sensors, front and rear **VL53L0X** distance sensors, an **LSM6DSOX** IMU behind a **PCA9548** I2C mux, for autonomous sun-seeking and battery recharging.
 
 ---
 
@@ -57,13 +57,11 @@ A 6-wheel rocker-bogie Mars rover powered by an **ESP32** microcontroller, six *
   - *TB6612FNG:* Connect `VCC` and `STBY` to ESP32 **3.3V**; connect `AIN1`, `AIN2`, `PWMA`, `BIN1`, `BIN2`, `PWMB` to 6 PWM-capable ESP32 GPIOs.
   - *DRV8833:* Connect `SLP` to ESP32 **3.3V**; connect `AIN1`, `AIN2`, `BIN1`, `BIN2` to 4 PWM-capable ESP32 GPIOs.
 
-### C. Dual BH1750 I2C Wiring
+### C. I2C Sensors Behind a PCA9548 Mux
 
-- Mount one sensor on the front-left corner (~35° outward) and one on the front-right corner (~35° outward).
-- Share `VCC` (**3.3V**), `GND`, `SDA` (e.g., `GPIO 21`), and `SCL` (e.g., `GPIO 22`) across both sensors.
-- **Set Distinct I2C Addresses:**
-  - **Left Sensor:** Leave `ADDR` floating or tie to `GND` → Address `0x23`.
-  - **Right Sensor:** Tie `ADDR` to **3.3V** → Address `0x5C`.
+- Mount one BH1750 on the front-left corner (~35° outward) and one on the front-right corner (~35° outward). Mount a VL53L0X on the front and one on the back.
+- All of them go through an Adafruit PCA9548 8-channel mux (`SDA`/`SCL` on the XIAO D4/D5, `VIN` from `3V3`), one per channel, so identical addresses don't clash: left BH1750 channel 0, right BH1750 channel 1, front VL53L0X channel 2, back VL53L0X channel 3 (all BH1750s `0x23`, all VL53L0Xs `0x29`). The LSM6DSOX IMU shares the main bus at `0x6A`.
+- See [hardware.md](hardware.md) for the full wiring table.
 
 ---
 
@@ -82,7 +80,7 @@ A 6-wheel rocker-bogie Mars rover powered by an **ESP32** microcontroller, six *
 1. **Monitor Battery Voltage:** Use a 100 kΩ + 100 kΩ voltage divider from `BAT+` to an **ADC1** pin on the ESP32 (`GPIO 32–39`) to track charge state.
 2. **Drive / Explore Mode (**`V_bat > 3.6V`**):** Accept remote commands over ESP-NOW / Wi-Fi or run obstacle/light exploration.
 3. **Sun-Seeking Mode (**`V_bat < 3.5V`**):**
-   - Read `lux_left` (`0x23`) and `lux_right` (`0x5C`).
+   - Read `lux_left` (mux channel 0) and `lux_right` (mux channel 1).
    - Turn toward the higher reading until `|lux_left - lux_right|` is within a small deadband (~50–100 lux), then drive forward.
    - Stop once brightness plateaus above a target threshold (e.g., `> 15,000 lux` outdoors or peak indoor light).
 4. **Deep Sleep Charge Mode:** Pull motor driver `STBY`/`SLP` **LOW** and put the ESP32 into **deep sleep** (waking every 5–10 minutes to check battery voltage) so active Wi-Fi current doesn't drain the solar charging current.

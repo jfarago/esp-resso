@@ -35,14 +35,14 @@ Where the project stands (as of the `seek` / `arc` commits), then what could com
 - **`nc` port has no authentication.** Anyone on the Wi-Fi can drive the rover. OTA is password protected, the command port is not. Options: a shared token as a first line (`auth <token>`), or only accept drive commands from the first client.
 - **Explore and seek keep running after `nc` disconnects.** Intentional for autonomy, but there is no cap. Consider a max run time, or stopping on low battery, so a forgotten `explore` can't run the battery flat.
 - [x] **Stuck detection.** With no encoders, a stuck rover keeps spinning wheels. Use "clearance didn't change after N seconds of driving forward" (or an IMU, see below) to trigger a backup-and-turn.
-- **Blind reverse.** Backup is a fixed 0.6 s with nothing watching behind. A rear sensor, or a shorter reverse, would reduce the risk. Fine for now on an open floor.
+- [x] **Blind reverse.** Backup is a fixed 0.6 s. (Done: the rear VL53L0X is read while reversing and ends the backup early when clearance behind drops below the buffer. Still blind if that sensor is missing or fails, and manual `b`/`d` moves don't check it.)
 - **Low-battery cutoff for motors.** Refuse to drive (or force seek / stop) below a voltage so a sagging battery doesn't brown out the ESP32 mid-move. Needs real measurements under motor load, since voltage drops when the motors start.
 - **Single forward sensor.** The VL53L0X sees a narrow cone straight ahead, so it misses table edges, thin chair legs, and anything off to the side. Worth knowing before trusting explore around stairs or ledges.
 - **Sensor failure policy.** Three failed reads stops the mode. Consider logging which read failed (distance vs light) to speed up diagnosis.
 
 ## Seek and charging
 
-- **Measure charging, not just brightness.** A current/voltage sensor (INA219) on the solar input would let seek maximize actual charge power. Lux in a room can be high from a lamp that the panel barely uses. Alternatively read the CN3065 charge-status pins on a spare GPIO (D1/D2) to at least know when it's charging.
+- **Measure charging, not just brightness.** A current/voltage sensor (INA219) on the solar input would let seek maximize actual charge power. Lux in a room can be high from a lamp that the panel barely uses. Alternatively read the CN3065 charge-status pins on a spare GPIO (D1) to at least know when it's charging.
 - **Re-seek over time.** After parking, the sun moves. Wake periodically (the 5 min timer already exists), compare lux to the parked value, and re-run seek if it dropped by some percentage.
 - **Calibrate the scan time.** `SEEK_SCAN_MS` is a guess. A `spin` calibration command (like `cal`) that stores the time for a full turn would remove the guess. An IMU makes this exact (see below).
 - **Better plateau logic.** Today it parks 10 s after the last new best. A rover that drives past a peak parks past it. Could back up to where the best was seen, or do a short local re-scan before parking.
@@ -58,8 +58,9 @@ Where the project stands (as of the `seek` / `arc` commits), then what could com
 
 ## Hardware additions (cheapest payoff first)
 
-- **IMU (MPU6050 / BNO055).** Gives real headings for exact turns, spin calibration, stuck detection, tilt and rollover detection, and a better odometer. Shares the I2C bus.
-- **Second distance sensor.** Angled left/right, or rear-facing. If both VL53L0X units share the bus, wire `XSHUT` to D1/D2 and re-address at boot (already noted in `hardware.md`).
+- **IMU (LSM6DSOX).** Wired and readable with `imu`. Still to do: use it for real headings for exact turns, spin calibration, stuck detection, tilt and rollover detection, and a better odometer. (No magnetometer, so heading drifts.)
+- **Rear checks for manual moves.** `b` and negative `d` don't look at the rear sensor yet.
+- [x] **Second distance sensor.** Rear-facing, on its own mux channel. Angled left/right sensors could go on mux channels 4-7.
 - **Servo-mounted distance sensor.** Sweep to pick the clearest direction.
 - **Solar current/voltage sensing** (INA219), as above.
 - **Wheel encoders.** N20 motors with magnetic encoders replace open-loop distance with real distance.

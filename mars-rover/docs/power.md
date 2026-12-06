@@ -18,6 +18,7 @@ Measured on the rover, November 2026. Runtime is capacity divided by current, fr
 - **Sleep mode** swings between 0.8 mA (asleep) and 40 mA (awake for network traffic). Use the average for estimates. A rough check: awake about 25% of the time at 40 mA (about 750 wakes per 5 min, 100 ms each) plus 0.8 mA otherwise gives about 11 mA. The average depends on how much traffic wakes the rover and on `POWER_WAKE_WINDOW_MS`.
 - **Motor figures** are for continuous running. Manual moves are short and timed, so real use depends on how long the motors are actually on. Load at 50% has not been measured.
 - **Not yet measured:** sensors in continuous use while stationary. It was not recorded whether the sensors were powered during the awake reading.
+- **Needs re-measuring (December 2026 rewiring):** the sensors now stay powered from the PCA9548 mux board instead of the switchable D1 rail, and sit in their own low-power modes while the rover sleeps. The deep sleep and light sleep figures above were taken with the sensors cut off completely, so expect them to rise by the idle current of the mux board and the sensor modules' regulators. Measure again and add rows to the log below.
 
 **Example day:** 10 minutes of motors at 50% (about 42 mAh) plus sleep mode the rest of the time (about 286 mAh) is about 328 mAh, or about 3 days on 1000 mAh. This leaves out time spent awake.
 
@@ -27,7 +28,7 @@ Measured on the rover, November 2026. Runtime is capacity divided by current, fr
 
 | Change | Effect |
 |---|---|
-| Sensors (and the right BH1750 `ADDR` line) powered from D1, off in deep sleep | Deep sleep went from about 3.5 mA to 0.5 mA |
+| Sensors (and the right BH1750 `ADDR` line) powered from D1, off in deep sleep (superseded: the sensors are now always powered and sleep in their own low-power modes, see above) | Deep sleep went from about 3.5 mA to 0.5 mA |
 | Sensors also off in light sleep | Light sleep was about 4 mA before this; now 0.8 mA while asleep, 12 mA average including network wakes (different kinds of reading, so not a direct comparison) |
 | Wi-Fi wake window | 100 ms. 40 ms caused repeated `BEACON_TIMEOUT` drops; occasional drops were still seen at 100 ms |
 
