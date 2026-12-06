@@ -17,6 +17,8 @@ bool tiltEdge = false;  // tilt currently on the "other" side of the threshold, 
 uint32_t tiltSince = 0, tippedAt = 0;
 uint32_t bumpAt = 0, lastBumpEvent = 0;
 bool bumpPending = false;
+bool climbEdge = false;
+uint32_t climbSince = 0;
 
 }  // namespace
 
@@ -63,10 +65,27 @@ void loop(uint32_t now) {
     return;
   }
 
-  // A collision while driving forward. Only counts once the motors have been steady for a moment.
+  // Nose climbing: a wheel caught an edge and the front is rising. Back off gently before it tips over.
   float l, r;
   motors::commanded(l, r);
   bool forward = l + r > 0.2f;
+  if (forward && imu::pitch() > CLIMB_DEG) {
+    if (!climbEdge) {
+      climbEdge = true;
+      climbSince = now;
+    } else if (now - climbSince >= CLIMB_MS) {
+      climbEdge = false;
+      if (drivemode::climbBackoff(now)) {
+        netlog::out.printf("[safety] nose climbing (pitch %+.0f), backing off slowly\n", imu::pitch());
+        mission::event("Climbing (pitch %+.0f deg), backing off", imu::pitch());
+        return;
+      }
+    }
+  } else {
+    climbEdge = false;
+  }
+
+  // A collision while driving forward. Only counts once the motors have been steady for a moment.
   if (forward && now - motors::changedAt() > BUMP_SETTLE_MS && jolt >= BUMP_G) {
     bumpAt = now;
     bumpPending = true;

@@ -16,6 +16,10 @@ float seekArc();             // steering strength, see SEEK_ARC
 void setSeekArc(float arc);
 bool active();  // Explore or Seek: driving on its own
 
+// The nose is climbing (called by safety). If driving forward in Explore/Seek, backs up slowly until level and
+// returns true; otherwise does nothing and returns false.
+bool climbBackoff(uint32_t now);
+
 void loop(uint32_t now);  // call every loop: runs the explore behavior
 
 }  // namespace drivemode

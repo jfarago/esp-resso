@@ -20,6 +20,8 @@ enum class Phase { Forward, Backup, Look, Turn, Scan, Align };
 
 Mode mode = Mode::Stop;
 Phase phase = Phase::Forward;
+bool climbing = false;  // current Backup is a slow climb recovery
+uint32_t levelSince = 0;
 uint32_t phaseStart = 0, lastReadMs = 0;
 int turnDir = 1;       // +1 spins right, -1 spins left
 int lastTurnDir = 1;   // direction of the previous avoidance turn, to bias away from repeating it
@@ -69,7 +71,11 @@ void applyPhase() {
   float v = mode == Mode::Seek ? SEEK_SPEED : EXPLORE_SPEED;
   switch (phase) {
     case Phase::Forward: motors::set(v * steerL, v * steerR); break;
-    case Phase::Backup: motors::set(-EXPLORE_SPEED, -EXPLORE_SPEED); break;
+    case Phase::Backup: {
+      float b = climbing ? CLIMB_BACKUP_SPEED : EXPLORE_SPEED;
+      motors::set(-b, -b);
+      break;
+    }
     case Phase::Look: motors::set(turnDir * EXPLORE_TURN_SPEED, -turnDir * EXPLORE_TURN_SPEED); break;
     default: motors::set(turnDir * EXPLORE_TURN_SPEED, -turnDir * EXPLORE_TURN_SPEED); break;  // spin
   }
@@ -88,6 +94,7 @@ float toGo(float target) { return turnDir * (imu::yawTotal() - target); }
 
 void enter(Phase p, uint32_t now) {
   phase = p;
+  if (p != Phase::Backup) climbing = false;
   phaseStart = now;
   phaseYaw = imu::yawTotal();
   alignDone = false;
@@ -246,12 +253,31 @@ bool set(Mode m, uint32_t now) {
   return true;
 }
 
+bool climbBackoff(uint32_t now) {
+  if (!active() || phase != Phase::Forward) return false;
+  noteObstacle(now);
+  climbing = true;
+  levelSince = 0;
+  enter(Phase::Backup, now);
+  return true;
+}
+
 void loop(uint32_t now) {
   if (!active()) return;
 
   if (phase == Phase::Backup && !paused) {
     // Watch the rear sensor while reversing; without one (or if it fails) reverse blind for a short, fixed time.
     bool done = now - phaseStart >= EXPLORE_BACKUP_MS;
+    if (climbing) {
+      // Keep reversing slowly until the nose has come back down and stayed down.
+      if (fabsf(imu::pitch()) < CLIMB_CLEAR_DEG) {
+        if (!levelSince) levelSince = now;
+      } else {
+        levelSince = 0;
+      }
+      done = (levelSince && now - levelSince >= CLIMB_CLEAR_MS) || now - phaseStart >= CLIMB_BACKUP_MAX_MS;
+      if (done) log("level again (pitch %+.0f), resuming", imu::pitch());
+    }
     if (!done && distance::ready(distance::Side::Back) && now - lastReadMs >= EXPLORE_READ_MS) {
       lastReadMs = now;
       int mm = distance::readMm(distance::Side::Back);

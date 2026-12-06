@@ -55,6 +55,16 @@ constexpr uint32_t TIP_MS = 500;
 constexpr float RIGHT_DEG = 30.0f;
 constexpr uint32_t RIGHT_MS = 1000;
 
+// Climb recovery: driving forward with the nose pitched up past CLIMB_DEG for CLIMB_MS means a wheel caught an edge
+// and the rover is starting to climb. Well before TIP_DEG it backs up slowly (CLIMB_BACKUP_SPEED) until the pitch has
+// been under CLIMB_CLEAR_DEG for CLIMB_CLEAR_MS, or CLIMB_BACKUP_MAX_MS passes, then carries on as after any obstacle.
+constexpr float CLIMB_DEG = 25.0f;
+constexpr uint32_t CLIMB_MS = 100;
+constexpr float CLIMB_CLEAR_DEG = 10.0f;
+constexpr uint32_t CLIMB_CLEAR_MS = 300;
+constexpr float CLIMB_BACKUP_SPEED = 0.30f;
+constexpr uint32_t CLIMB_BACKUP_MAX_MS = 3000;
+
 // Heading hold (headinghold.cpp): while driving forward the wheel power is trimmed from the gyro heading error.
 // trim = HOLD_KP x error (deg) - HOLD_KD x yaw rate (deg/s), limited to HOLD_MAX; it slows the wheel on the side
 // to turn toward. Raise KP if it still drifts, lower it if it weaves; KD damps the weaving.
