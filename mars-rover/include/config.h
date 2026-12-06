@@ -48,6 +48,21 @@ constexpr int8_t IMU_ORIENT[3][3] = {
     {0, 0, 1},  // up
 };
 
+// Tip-over safety (safety.cpp). Pitch or roll beyond TIP_DEG for TIP_MS stops the motors and blocks driving
+// until both are back inside RIGHT_DEG for RIGHT_MS.
+constexpr float TIP_DEG = 45.0f;
+constexpr uint32_t TIP_MS = 500;
+constexpr float RIGHT_DEG = 30.0f;
+constexpr uint32_t RIGHT_MS = 1000;
+
+// Bump detection: while driving forward, an accel spike of BUMP_G (away from its slow average) is a collision.
+// Ignored for BUMP_SETTLE_MS after the motors change, since starting and stopping jerk the chassis. Tune from
+// the `bump` values in the log: motor vibration alone must stay well under it.
+constexpr float BUMP_G = 0.6f;
+constexpr uint32_t BUMP_SETTLE_MS = 300;
+constexpr uint32_t BUMP_EVENT_GAP_MS = 3000;  // at most one mission log entry per this long
+constexpr uint32_t BUMP_REACT_MS = 500;       // drive modes only act on a bump this recent
+
 // Seek mode (find the brightest spot to recharge, see drivemode.cpp). Spins to scan, aligns on the
 // brightest direction, then drives toward the brighter side, stopping once brightness stops improving.
 constexpr float SEEK_SPEED = 0.45f;             // forward power

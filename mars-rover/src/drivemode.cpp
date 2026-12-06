@@ -5,6 +5,7 @@
 #include "light.h"
 #include "mission.h"
 #include "motors.h"
+#include "safety.h"
 #include "netlog.h"
 #include "power.h"
 
@@ -235,6 +236,12 @@ void loop(uint32_t now) {
 
     case Phase::Forward:
       if (boxedTries && now - phaseStart >= EXPLORE_BOXED_RESET_MS) boxedTries = 0;  // got away, forget it
+      if (safety::takeBump()) {
+        log("bumped something, backing up");
+        noteObstacle(now);
+        enter(Phase::Backup, now);
+        break;
+      }
       if (clear < distance::bufferIn()) {
         log("obstacle, %.1f in clear, backing up", clear);
         noteObstacle(now);

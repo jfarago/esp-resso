@@ -10,15 +10,15 @@ The LSM6DSOX is wired and `imu.cpp` returns calibrated-scale accel (g) and gyro 
 - The chip has built-in features we can use without polling: a **pedometer-style step counter** (not useful), **tilt, wake-up, free-fall, 6D orientation, tap** detection and a **motion-based interrupt**. INT1/INT2 are not wired; STEMMA QT does not expose them. They could go to the spare D1 if wanted.
 - Limitations: motor vibration and PWM noise will be on the accel; needs a startup bias calibration; mounting orientation must be set in config.
 
-## Foundation (do first, everything else builds on it)
+## Foundation (done)
 
-1. **Calibrate and orient.** Average ~1 s at rest on boot (or via an `imucal` command) to get gyro bias. Save to flash like `cal`/`buf`. Add an axis-mapping constant in `config.h` so "forward", "left" and "up" are right for how the board is mounted.
-2. **Make `imu::` a real module.** Add `imu::loop(now)` that reads at ~50 Hz while awake and keeps:
+1. **Calibrate and orient.** *(done: `imucal` saves the bias, `IMU_ORIENT` in `config.h`.)* Average ~1 s at rest on boot (or via an `imucal` command) to get gyro bias. Save to flash like `cal`/`buf`. Add an axis-mapping constant in `config.h` so "forward", "left" and "up" are right for how the board is mounted.
+2. **Make `imu::` a real module.** *(done: `imu::loop`, plus `jolt()` for bumps.)* Add `imu::loop(now)` that reads at ~50 Hz while awake and keeps:
    - `heading()` (integrated gyro Z, wraps, zeroable),
    - `pitch()` / `roll()` (complementary filter: gyro short-term, accel long-term),
    - `yawRate()`, `accelMagnitude()`, `vibration()` (rolling RMS of accel minus gravity).
    Only integrate while `power::sensorsWake()` has run; light sleep stops it, which is fine because the rover isn't turning then.
-3. **Show it.** Extend the `imu` command to print heading/pitch/roll and bias, and add `imu live` that streams for a few seconds.
+3. **Show it.** *(done: `imu`, `imu live`, `imu zero`.)* Extend the `imu` command to print heading/pitch/roll and bias, and add `imu live` that streams for a few seconds.
 
 ## Improving what exists
 
@@ -39,7 +39,7 @@ Stuck currently means "forward distance didn't change for `STUCK_MS`", which fai
 Climb detection is a heuristic on the front distance jump (`CLIMB_JUMP_MM`).
 - Use **pitch** directly: pitch above N degrees while driving forward means climbing a wall or ramp, so back off. The distance heuristic stays as fallback.
 - The distance sensor looks at the ceiling when nose-up; with pitch known, **ignore or correct distance reads while pitched**, which removes false obstacles and false clears.
-- **Rollover / high-tilt safety:** roll or pitch beyond about 45 degrees for more than a moment stops the motors, logs `FAULT: tipped over` to the mission log, and refuses to drive until upright again. A flipped rover spinning its wheels wastes battery.
+- **Rollover / high-tilt safety** *(done, `safety.cpp`)*: roll or pitch beyond about 45 degrees for more than a moment stops the motors, logs `FAULT: tipped over` to the mission log, and refuses to drive until upright again. A flipped rover spinning its wheels wastes battery.
 - **Slope awareness for Seek:** panel output depends on tilt toward the light; log pitch/roll with the lux readings.
 
 ### Straight driving
@@ -57,12 +57,12 @@ Distance is `power x ips x time` and counts wheel spin when stuck.
 
 ### Mission log events
 Write to `mission::event(...)` so the sol log tells a story:
-- `Bumped (0.8 g)` when a sudden accel spike appears while driving, which also catches obstacles the front sensor missed (thin legs, side clips, glass).
+- *(done)* `Bumped (0.8 g)` when a sudden accel spike appears while driving, which also catches obstacles the front sensor missed (thin legs, side clips, glass).
 - `Picked up` / `Put down` when accel magnitude leaves ~1 g for a while and tilt changes; `Free fall` for drops.
-- `Tipped over` / `Righted` with duration.
+- *(done)* `Tipped over` (logged as `FAULT: tipped over`) / `Righted` with duration.
 - Per-sol totals: max tilt, biggest bump, time stationary vs driving, distance estimate vs IMU-gated distance.
 
-### Bump handling (physical backup for the optical sensors)
+### Bump handling (physical backup for the optical sensors) *(done for the forward Forward phase; threshold `BUMP_G` still needs tuning)*
 A collision spike on the accel while moving forward means: stop, back up, and treat it as an obstacle in `noteObstacle()`. Covers thin obstacles and ledges the VL53L0X cone misses, which is the "single forward sensor" risk listed in `ideas.md`.
 
 ### Cliff / drop awareness
@@ -88,8 +88,8 @@ Dead-reckon from the start/best-light spot with the IMU heading and gated distan
 
 ## Suggested order
 
-1. Foundation: bias calibration, axis mapping, `imu::loop`, heading/pitch/roll in the `imu` command.
-2. Tip-over safety and bump detection (small, protective, shows up in the log).
+1. ~~Foundation: bias calibration, axis mapping, `imu::loop`, heading/pitch/roll in the `imu` command.~~ Done.
+2. ~~Tip-over safety and bump detection (small, protective, shows up in the log).~~ Done.
 3. Gyro-based turns in `Turn` / `Look`, then exact 360 degree scan in Seek.
 4. Heading-hold straight driving.
 5. IMU-gated odometer and stuck detection, then retire the timed constants.

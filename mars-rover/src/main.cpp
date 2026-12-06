@@ -14,6 +14,7 @@
 #include "odometer.h"
 #include "ota.h"
 #include "power.h"
+#include "safety.h"
 #include <esp_sleep.h>
 
 // XIAO ESP32-C6 user LED (GPIO15) is active-low; LED_BUILTIN comes from the board variant.
@@ -172,6 +173,7 @@ void loop() {
   drivemode::loop(now);
   battery::update(now);
   imu::loop(now);
+  safety::loop(now);
   odometer::loop(now);
   mission::loop(now);
   updateMode();
