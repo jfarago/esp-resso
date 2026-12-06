@@ -27,6 +27,7 @@ void gyroBias(float& x, float& y, float& z);    // current bias, deg/s, in the b
 // 100 ms (light sleep) is skipped, not integrated.
 float heading();         // gyro Z integrated, degrees in (-180, 180], positive = turning left. Drifts.
 void zeroHeading();
+float yawTotal();        // gyro Z integrated without wrapping or zeroing: degrees turned, positive = left. For measuring turns
 float pitch();           // positive = nose up. Gyro short term, accel long term, no drift
 float roll();            // positive = right side down. Same filter
 float yawRate();         // deg/s, positive = turning left

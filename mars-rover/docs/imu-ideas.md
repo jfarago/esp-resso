@@ -22,7 +22,7 @@ The LSM6DSOX is wired and `imu.cpp` returns calibrated-scale accel (g) and gyro 
 
 ## Improving what exists
 
-### Exact turns and scan (replaces timed spins)
+### Exact turns and scan (replaces timed spins) *(done; needs on-rover tuning, see below)*
 Today `Look`, `Turn`, `Scan` and `Align` in `drivemode.cpp` are all timed (`EXPLORE_LOOK_MS`, `SEEK_SCAN_MS`, ...). Battery voltage, floor friction and carpet change how far a given time turns the rover.
 - Turn until the gyro says N degrees (with a timeout as a fallback), so a 90 degree turn is 90 degrees at any battery level.
 - Seek **Scan**: spin exactly 360 degrees, record lux against heading, **Align** by turning to the heading of the max. No more `SEEK_SCAN_MS` guess, and no scanning past the peak or stopping short. This also fixes the "calibrate the scan time" item in `ideas.md`.
@@ -90,7 +90,7 @@ Dead-reckon from the start/best-light spot with the IMU heading and gated distan
 
 1. ~~Foundation: bias calibration, axis mapping, `imu::loop`, heading/pitch/roll in the `imu` command.~~ Done.
 2. ~~Tip-over safety and bump detection (small, protective, shows up in the log).~~ Done.
-3. Gyro-based turns in `Turn` / `Look`, then exact 360 degree scan in Seek.
+3. ~~Gyro-based turns in `Turn` / `Look`, then exact 360 degree scan in Seek.~~ Done, untuned.
 4. Heading-hold straight driving.
 5. IMU-gated odometer and stuck detection, then retire the timed constants.
 6. Wake on motion/tap, dead reckoning and home, which need INT wired or more experiments.

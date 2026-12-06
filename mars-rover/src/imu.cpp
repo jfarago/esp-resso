@@ -36,7 +36,7 @@ bool haveBias = false;
 float bias[3] = {0, 0, 0};                  // body frame
 Sample bodyLast;
 
-float headingDeg = 0, pitchDeg = 0, rollDeg = 0, yawRateDps = 0, accelMag = 1, vibeRms = 0;
+float yawTotalDeg = 0, headingDeg = 0, pitchDeg = 0, rollDeg = 0, yawRateDps = 0, accelMag = 1, vibeRms = 0;
 float gravLp[3] = {0, 0, 0}, vibeSq = 0, joltPeak = 0, joltShown = 0;
 uint32_t lastMs = 0;
 bool fresh = true;                          // next sample re-seeds the filters from the accelerometer
@@ -204,6 +204,7 @@ void loop(uint32_t now) {
   }
   if (gap) return;  // slept or stalled: keep the old state and resume from the next sample
 
+  yawTotalDeg += s.gz * dt;
   headingDeg = wrap180(headingDeg + s.gz * dt);
   // Pitch is rotation about the left axis, which is the opposite sense to a right-hand rotation about y.
   pitchDeg += -s.gy * dt;
@@ -228,6 +229,7 @@ void loop(uint32_t now) {
 
 float heading() { return headingDeg; }
 void zeroHeading() { headingDeg = 0; }
+float yawTotal() { return yawTotalDeg; }
 float pitch() { return pitchDeg; }
 float roll() { return rollDeg; }
 float yawRate() { return yawRateDps; }

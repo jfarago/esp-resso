@@ -13,6 +13,7 @@
 #include "netlog.h"
 #include "odometer.h"
 #include "power.h"
+#include "safety.h"
 
 namespace commands {
 
@@ -25,6 +26,10 @@ bool wasConnected = false;
 Preferences prefs;
 constexpr uint32_t IMU_LIVE_MS = 5000, IMU_LIVE_EVERY_MS = 200;
 uint32_t imuLiveUntil = 0, imuLiveNext = 0;  // `imu live` streams until imuLiveUntil (0 = off)
+// `turn` spins until the gyro has turned turnGoalDeg (signed, + = left); `spin` times a 1 s spin to report deg/s.
+bool turning = false, spinning = false;
+float turnGoalDeg = 0, turnStartYaw = 0;
+uint32_t turnReportAt = 0;  // after the spin stops, wait for it to coast to rest before reporting
 
 void startMove(uint32_t now, float l, float r, uint32_t ms) {
   motors::set(l, r);
@@ -33,6 +38,8 @@ void startMove(uint32_t now, float l, float r, uint32_t ms) {
   moveStart = now;
   moveMs = ms;
   moving = true;
+  turning = spinning = false;  // a new move cancels any turn/spin; those set their flags after calling this
+  turnReportAt = 0;
 }
 
 void stopMove() {
@@ -58,6 +65,8 @@ void help() {
       "  note <text>             add your own mission log entry\n"
       "  mission land [confirm]  start the mission; confirm restarts it and clears the log\n"
       "  dist                    distance ahead and behind from the two VL53L0Xs\n"
+      "  turn <deg> [speed]      turn by the gyro: positive = left, negative = right (speed 1-100, default 60)\n"
+      "  spin <speed>            spin left for 1 s at that power and report the measured deg/s\n"
       "  imu [live|zero]         accel, gyro, heading, pitch, roll, vibration; live streams 5 s, zero resets heading\n"
       "  imucal                  hold the rover still: measure and save the gyro bias (1 s)\n"
       "  lux                     left/right light levels from the BH1750s\n"
@@ -190,7 +199,7 @@ void handle(const char* line, uint32_t now) {
   // Any other command (manual driving etc.) takes over from explore/sleep.
   if (drivemode::current() != drivemode::Mode::Stop && strcmp(cmd, "?") && strcmp(cmd, "dist") &&
       strcmp(cmd, "buf") && strcmp(cmd, "arc") && strcmp(cmd, "i2c") && strcmp(cmd, "odo") &&
-      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "imucal") && strcmp(cmd, "cfg")) {
+      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "imucal") && strcmp(cmd, "turn") && strcmp(cmd, "spin") && strcmp(cmd, "cfg")) {
     drivemode::set(drivemode::Mode::Stop, now);
   }
   if (!strcmp(cmd, "i2c")) {
@@ -285,6 +294,34 @@ void handle(const char* line, uint32_t now) {
       else if (mm == distance::OUT_OF_RANGE_MM) netlog::out.printf("dist %s: out of range\n", name);
       else netlog::out.printf("dist %s: %d mm (%.1f in), clearance %.1f in, buffer %.1f in\n", name, mm,
                               mm / 25.4f, distance::clearanceIn(mm, side), distance::bufferIn());
+    }
+    return;
+  }
+  if (!strcmp(cmd, "turn") || !strcmp(cmd, "spin")) {
+    bool isTurn = !strcmp(cmd, "turn");
+    float deg = 0, sp = isTurn ? EXPLORE_TURN_SPEED * 100 : 0;
+    bool ok = isTurn ? (n >= 1 && n <= 2 && parseFloat(args[0], deg) && fabsf(deg) >= 1 && fabsf(deg) <= 720 &&
+                        (n == 1 || parseFloat(args[1], sp)))
+                     : (n == 1 && parseFloat(args[0], sp));
+    if (!ok || sp < 1 || sp > 100) {
+      netlog::out.println(isTurn ? "err: usage: turn <degrees 1-720, negative = right> [speed 1-100]"
+                                 : "err: usage: spin <speed 1-100>");
+      return;
+    }
+    power::sensorsWake();
+    if (!imu::ready()) { netlog::out.println("err: LSM6DSOX not ready (try i2c)"); return; }
+    if (safety::tipped()) { netlog::out.println("err: tipped over, not driving"); return; }
+    float v = sp / 100.0f;
+    turnStartYaw = imu::yawTotal();
+    turnGoalDeg = deg;
+    if (isTurn) {
+      startMove(now, deg > 0 ? -v : v, deg > 0 ? v : -v, 10000);  // 10 s limit in case the gyro never sees the turn
+      turning = true;
+      netlog::out.printf("ok turning %+.0f deg at %.0f%%\n", deg, sp);
+    } else {
+      startMove(now, -v, v, 1000);
+      spinning = true;
+      netlog::out.printf("ok spinning left at %.0f%% for 1 s\n", sp);
     }
     return;
   }
@@ -424,9 +461,29 @@ void loop(uint32_t now) {
   }
   wasConnected = connected;
 
+  if (turning && moving && fabsf(imu::yawTotal() - turnStartYaw) >= fabsf(turnGoalDeg)) {
+    stopMove();
+    turnReportAt = now + 400;
+  }
+  if (turning && turnReportAt && now >= turnReportAt) {
+    netlog::out.printf("done: turned %+.1f deg (asked %+.0f)\n", imu::yawTotal() - turnStartYaw, turnGoalDeg);
+    turning = false;
+    turnReportAt = 0;
+  }
   if (moving && now - moveStart >= moveMs) {
     stopMove();
-    netlog::out.println("done");
+    if (spinning) {
+      turnReportAt = now + 400;  // reuse the coast-to-rest wait
+    } else {
+      netlog::out.println(turning ? "timed out: the gyro did not see the full turn" : "done");
+      turning = false;
+    }
+  }
+  if (spinning && turnReportAt && now >= turnReportAt) {
+    float d = imu::yawTotal() - turnStartYaw;
+    netlog::out.printf("done: spun %+.0f deg in 1 s (about %.0f deg/s; includes spin-up, coast not counted)\n", d, fabsf(d));
+    spinning = false;
+    turnReportAt = 0;
   }
 
   if (imuLiveUntil) {

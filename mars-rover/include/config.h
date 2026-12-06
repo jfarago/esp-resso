@@ -67,7 +67,10 @@ constexpr uint32_t BUMP_REACT_MS = 500;       // drive modes only act on a bump 
 // brightest direction, then drives toward the brighter side, stopping once brightness stops improving.
 constexpr float SEEK_SPEED = 0.45f;             // forward power
 constexpr float SEEK_ARC = 0.7f;                // default steering strength, set at runtime with `arc`: the inner side runs at (1 - arc) x speed (1 = stopped, 2 = full reverse pivot)
-constexpr uint32_t SEEK_SCAN_MS = 4000;         // initial spin; ideally about one full turn, tune to your rover
+constexpr uint32_t SEEK_SCAN_MS = 4000;         // timed scan/align, used only when the IMU is missing
+constexpr float SEEK_SCAN_DEG = 360.0f;         // with the IMU: spin exactly this far, noting lux against heading
+constexpr uint32_t SEEK_SCAN_TIMEOUT_MS = 12000;  // give up on the scan angle after this long (wheels slipping?)
+constexpr float SEEK_ALIGN_TOL_DEG = 6.0f;      // stop turning back to the brightest heading within this
 constexpr float SEEK_ALIGN_FRAC = 0.9f;         // after the scan, keep spinning until lux >= this x scan best
 constexpr float SEEK_BAND_FRAC = 0.08f;         // left/right difference ignored below this fraction of average lux
 constexpr float SEEK_BAND_MIN_LUX = 20.0f;      // ...and never below this
@@ -87,7 +90,11 @@ constexpr uint32_t EXPLORE_TURN_MAX_MS = 5000;  // give up (stop) if still block
 constexpr float EXPLORE_CLEAR_MARGIN_IN = 18.0f; // turn until clearance exceeds buffer + this
 // After backing up it looks around before turning: spins right for LOOK_MS, then left for 2 x LOOK_MS,
 // and turns toward the side with more clearance (alternating from last time if within LOOK_TIE_IN).
-constexpr uint32_t EXPLORE_LOOK_MS = 350;
+constexpr uint32_t EXPLORE_LOOK_MS = 350;       // timed look, used only when the IMU is missing
+constexpr float EXPLORE_LOOK_DEG = 30.0f;       // with the IMU: sweep this far right, then this far left of the start
+constexpr float EXPLORE_TURN_MIN_DEG = 20.0f;   // never turn less than this after a look when the target is behind us
+constexpr float EXPLORE_ESCAPE_TURN_DEG = 150.0f;  // extra turn when bouncing between obstacles (replaces the long time)
+constexpr float EXPLORE_TURN_TOL_DEG = 5.0f;    // a turn counts as reached within this of the target heading
 constexpr float EXPLORE_LOOK_TIE_IN = 2.0f;
 // Boxed in: a turn that finds no way out within TURN_MAX_MS backs up and tries again (looking around
 // afresh, with a lower bar for "clear") up to BOXED_RETRIES times before giving up and stopping.
