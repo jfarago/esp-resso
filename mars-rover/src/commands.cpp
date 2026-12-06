@@ -23,6 +23,8 @@ uint32_t moveStart = 0, moveMs = 0;
 float curL = 0, curR = 0;
 bool wasConnected = false;
 Preferences prefs;
+constexpr uint32_t IMU_LIVE_MS = 5000, IMU_LIVE_EVERY_MS = 200;
+uint32_t imuLiveUntil = 0, imuLiveNext = 0;  // `imu live` streams until imuLiveUntil (0 = off)
 
 void startMove(uint32_t now, float l, float r, uint32_t ms) {
   motors::set(l, r);
@@ -56,7 +58,8 @@ void help() {
       "  note <text>             add your own mission log entry\n"
       "  mission land [confirm]  start the mission; confirm restarts it and clears the log\n"
       "  dist                    distance ahead and behind from the two VL53L0Xs\n"
-      "  imu                     acceleration (g) and rotation (deg/s) from the LSM6DSOX\n"
+      "  imu [live|zero]         accel, gyro, heading, pitch, roll, vibration; live streams 5 s, zero resets heading\n"
+      "  imucal                  hold the rover still: measure and save the gyro bias (1 s)\n"
       "  lux                     left/right light levels from the BH1750s\n"
       "  cfg [reset]             show all saved settings (cal, buf, arc); reset restores defaults\n"
       "  arc [0-2]               show/set how sharply seek steers toward light (saved)\n"
@@ -187,7 +190,7 @@ void handle(const char* line, uint32_t now) {
   // Any other command (manual driving etc.) takes over from explore/sleep.
   if (drivemode::current() != drivemode::Mode::Stop && strcmp(cmd, "?") && strcmp(cmd, "dist") &&
       strcmp(cmd, "buf") && strcmp(cmd, "arc") && strcmp(cmd, "i2c") && strcmp(cmd, "odo") &&
-      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "cfg")) {
+      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "imucal") && strcmp(cmd, "cfg")) {
     drivemode::set(drivemode::Mode::Stop, now);
   }
   if (!strcmp(cmd, "i2c")) {
@@ -285,12 +288,42 @@ void handle(const char* line, uint32_t now) {
     }
     return;
   }
+  if (!strcmp(cmd, "imucal")) {
+    power::sensorsWake();
+    if (n != 0) { netlog::out.println("err: usage: imucal"); return; }
+    if (!imu::ready()) { netlog::out.println("err: LSM6DSOX not ready (try i2c)"); return; }
+    netlog::out.println("imucal: keep the rover still...");
+    if (!imu::calibrate()) { netlog::out.println("err: imucal failed, the rover moved or the read failed; old bias kept"); return; }
+    float bx, by, bz;
+    imu::gyroBias(bx, by, bz);
+    netlog::out.printf("ok imucal: gyro bias %+.3f %+.3f %+.3f deg/s (saved)\n", bx, by, bz);
+    return;
+  }
   if (!strcmp(cmd, "imu")) {
     power::sensorsWake();
-    if (n != 0) { netlog::out.println("err: usage: imu"); return; }
+    if (n > 1 || (n == 1 && strcmp(args[0], "live") && strcmp(args[0], "zero"))) {
+      netlog::out.println("err: usage: imu [live|zero]");
+      return;
+    }
+    if (n == 1 && !strcmp(args[0], "zero")) {
+      imu::zeroHeading();
+      netlog::out.println("ok heading zeroed");
+      return;
+    }
+    if (n == 1) {
+      if (!imu::ready()) { netlog::out.println("err: LSM6DSOX not ready (try i2c)"); return; }
+      imuLiveUntil = now + IMU_LIVE_MS;
+      imuLiveNext = now;
+      return;
+    }
     imu::Sample s;
     if (!imu::read(s)) { netlog::out.println("err: LSM6DSOX not ready or read failed (try i2c)"); return; }
+    float bx, by, bz;
+    imu::gyroBias(bx, by, bz);
     netlog::out.printf("imu: accel %+.2f %+.2f %+.2f g, gyro %+.1f %+.1f %+.1f deg/s\n", s.ax, s.ay, s.az, s.gx, s.gy, s.gz);
+    netlog::out.printf("     heading %+.1f, pitch %+.1f, roll %+.1f deg, vibration %.3f g, |a| %.2f g\n", imu::heading(), imu::pitch(),
+                       imu::roll(), imu::vibration(), imu::accelMagnitude());
+    netlog::out.printf("     gyro bias %+.3f %+.3f %+.3f deg/s (%s)\n", bx, by, bz, imu::calibrated() ? "calibrated" : "not calibrated, run imucal");
     return;
   }
   if (!strcmp(cmd, "odo")) {
@@ -394,6 +427,17 @@ void loop(uint32_t now) {
   if (moving && now - moveStart >= moveMs) {
     stopMove();
     netlog::out.println("done");
+  }
+
+  if (imuLiveUntil) {
+    if ((int32_t)(now - imuLiveUntil) >= 0) {
+      imuLiveUntil = 0;
+      netlog::out.println("imu live: done");
+    } else if ((int32_t)(now - imuLiveNext) >= 0) {
+      imuLiveNext = now + IMU_LIVE_EVERY_MS;
+      netlog::out.printf("imu: head %+7.1f pitch %+6.1f roll %+6.1f yaw %+6.1f deg/s vib %.3f g |a| %.2f g\n", imu::heading(), imu::pitch(),
+                         imu::roll(), imu::yawRate(), imu::vibration(), imu::accelMagnitude());
+    }
   }
 
   char line[96];

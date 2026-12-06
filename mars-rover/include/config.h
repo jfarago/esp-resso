@@ -39,6 +39,14 @@ constexpr uint8_t LIGHT_ADDR = 0x23;
 
 // LSM6DSOX 6-axis IMU on the main bus (not behind the mux). 0x6A default, 0x6B with the SDO/ADDR pad bridged.
 constexpr uint8_t IMU_ADDR = 0x6A;
+// Mounting: each row says which sensor axis (columns X, Y, Z) is the rover's forward, left and up direction.
+// Entries are 0, +1 or -1 and the matrix must be a proper rotation (determinant +1). Identity means the chip's
+// X points forward, Y left and Z up. Check with `imu` while tilting the rover and edit to match.
+constexpr int8_t IMU_ORIENT[3][3] = {
+    {1, 0, 0},  // forward
+    {0, 1, 0},  // left
+    {0, 0, 1},  // up
+};
 
 // Seek mode (find the brightest spot to recharge, see drivemode.cpp). Spins to scan, aligns on the
 // brightest direction, then drives toward the brighter side, stopping once brightness stops improving.

@@ -3,6 +3,7 @@
 #include "config.h"
 #include "distance.h"
 #include "drivemode.h"
+#include "imu.h"
 #include "light.h"
 #include <Wire.h>
 #include "commands.h"
@@ -170,6 +171,7 @@ void loop() {
   commands::loop(now);
   drivemode::loop(now);
   battery::update(now);
+  imu::loop(now);
   odometer::loop(now);
   mission::loop(now);
   updateMode();
