@@ -5,6 +5,7 @@
 #include "config.h"
 #include "distance.h"
 #include "drivemode.h"
+#include "headinghold.h"
 #include "imu.h"
 #include "light.h"
 #include "mission.h"
@@ -28,6 +29,7 @@ constexpr uint32_t IMU_LIVE_MS = 5000, IMU_LIVE_EVERY_MS = 200;
 uint32_t imuLiveUntil = 0, imuLiveNext = 0;  // `imu live` streams until imuLiveUntil (0 = off)
 // `turn` spins until the gyro has turned turnGoalDeg (signed, + = left); `spin` times a 1 s spin to report deg/s.
 bool turning = false, spinning = false;
+bool holding = false;  // a straight forward move is being heading-held
 float turnGoalDeg = 0, turnStartYaw = 0;
 uint32_t turnReportAt = 0;  // after the spin stops, wait for it to coast to rest before reporting
 
@@ -38,11 +40,17 @@ void startMove(uint32_t now, float l, float r, uint32_t ms) {
   moveStart = now;
   moveMs = ms;
   moving = true;
+  holding = l == r && l > 0 && headinghold::enabled();
+  if (holding) {
+    power::sensorsWake();
+    headinghold::capture();
+  }
   turning = spinning = false;  // a new move cancels any turn/spin; those set their flags after calling this
   turnReportAt = 0;
 }
 
 void stopMove() {
+  holding = false;
   motors::stop();
   curL = curR = 0;
   moving = false;
@@ -65,6 +73,7 @@ void help() {
       "  note <text>             add your own mission log entry\n"
       "  mission land [confirm]  start the mission; confirm restarts it and clears the log\n"
       "  dist                    distance ahead and behind from the two VL53L0Xs\n"
+      "  hold [on|off]           heading hold: trim the wheels from the gyro to drive straight (saved)\n"
       "  turn <deg> [speed]      turn by the gyro: positive = left, negative = right (speed 1-100, default 60)\n"
       "  spin <speed>            spin left for 1 s at that power and report the measured deg/s\n"
       "  imu [live|zero]         accel, gyro, heading, pitch, roll, vibration; live streams 5 s, zero resets heading\n"
@@ -199,7 +208,7 @@ void handle(const char* line, uint32_t now) {
   // Any other command (manual driving etc.) takes over from explore/sleep.
   if (drivemode::current() != drivemode::Mode::Stop && strcmp(cmd, "?") && strcmp(cmd, "dist") &&
       strcmp(cmd, "buf") && strcmp(cmd, "arc") && strcmp(cmd, "i2c") && strcmp(cmd, "odo") &&
-      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "imucal") && strcmp(cmd, "turn") && strcmp(cmd, "spin") && strcmp(cmd, "cfg")) {
+      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "imucal") && strcmp(cmd, "turn") && strcmp(cmd, "spin") && strcmp(cmd, "hold") && strcmp(cmd, "cfg")) {
     drivemode::set(drivemode::Mode::Stop, now);
   }
   if (!strcmp(cmd, "i2c")) {
@@ -294,6 +303,18 @@ void handle(const char* line, uint32_t now) {
       else if (mm == distance::OUT_OF_RANGE_MM) netlog::out.printf("dist %s: out of range\n", name);
       else netlog::out.printf("dist %s: %d mm (%.1f in), clearance %.1f in, buffer %.1f in\n", name, mm,
                               mm / 25.4f, distance::clearanceIn(mm, side), distance::bufferIn());
+    }
+    return;
+  }
+  if (!strcmp(cmd, "hold")) {
+    if (n == 1 && (!strcmp(args[0], "on") || !strcmp(args[0], "off"))) {
+      headinghold::setEnabled(!strcmp(args[0], "on"));
+      prefs.putBool("hold", headinghold::enabled());
+      netlog::out.printf("ok hold %s (saved)\n", args[0]);
+    } else if (n != 0) {
+      netlog::out.println("err: usage: hold [on|off]");
+    } else {
+      netlog::out.printf("hold: %s\n", headinghold::enabled() ? "on" : "off");
     }
     return;
   }
@@ -449,6 +470,7 @@ void begin() {
   odometer::setInchesPerSecFull(prefs.getFloat("ips", INCHES_PER_SEC_FULL));
   distance::setBufferIn(prefs.getFloat("buf", DIST_BUFFER_IN));
   drivemode::setSeekArc(prefs.getFloat("arc", SEEK_ARC));
+  headinghold::begin(prefs.getBool("hold", true));
   netlog::out.printf("[commands] buffer %.2f in\n", distance::bufferIn());
   netlog::out.printf("[commands] calibration %.2f in/s at 100%%\n", odometer::inchesPerSecFull());
 }
@@ -461,6 +483,7 @@ void loop(uint32_t now) {
   }
   wasConnected = connected;
 
+  if (holding && moving) headinghold::apply(curL, curR);
   if (turning && moving && fabsf(imu::yawTotal() - turnStartYaw) >= fabsf(turnGoalDeg)) {
     stopMove();
     turnReportAt = now + 400;
@@ -492,9 +515,9 @@ void loop(uint32_t now) {
       netlog::out.println("imu live: done");
     } else if ((int32_t)(now - imuLiveNext) >= 0) {
       imuLiveNext = now + IMU_LIVE_EVERY_MS;
-      netlog::out.printf("imu: head %+7.1f pitch %+6.1f roll %+6.1f yaw %+6.1f deg/s vib %.3f g peak %.2f g (bump at %.2f) |a| %.2f g\n", imu::heading(),
+      netlog::out.printf("imu: head %+7.1f pitch %+6.1f roll %+6.1f yaw %+6.1f deg/s vib %.3f g peak %.2f g (bump at %.2f) |a| %.2f g trim %+.2f\n", imu::heading(),
                          imu::pitch(), imu::roll(), imu::yawRate(), imu::vibration(), imu::joltDisplay(), BUMP_G,
-                         imu::accelMagnitude());
+                         imu::accelMagnitude(), headinghold::trim());
     }
   }
 

@@ -37,16 +37,30 @@ void begin() {
   ledcWrite(PIN_MOT_PWMB, 0);
 }
 
+static void output(float left, float right) {
+  drive(PIN_MOT_AIN1, PIN_MOT_AIN2, PIN_MOT_PWMA, MOTOR_LEFT_INVERT ? -left : left);
+  drive(PIN_MOT_BIN1, PIN_MOT_BIN2, PIN_MOT_PWMB, MOTOR_RIGHT_INVERT ? -right : right);
+  digitalWrite(PIN_MOT_STBY, HIGH);
+  odometer::motorsChanged(left, right);
+}
+
 void set(float left, float right) {
   if (safety::tipped()) {  // never drive a tipped rover
     stop();
     return;
   }
   note(left, right);
-  drive(PIN_MOT_AIN1, PIN_MOT_AIN2, PIN_MOT_PWMA, MOTOR_LEFT_INVERT ? -left : left);
-  drive(PIN_MOT_BIN1, PIN_MOT_BIN2, PIN_MOT_PWMB, MOTOR_RIGHT_INVERT ? -right : right);
-  digitalWrite(PIN_MOT_STBY, HIGH);
-  odometer::motorsChanged(left, right);
+  output(left, right);
+}
+
+void adjust(float left, float right) {
+  if (safety::tipped()) {
+    stop();
+    return;
+  }
+  cmdL = left;
+  cmdR = right;
+  output(left, right);
 }
 
 void stop() {

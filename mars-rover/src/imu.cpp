@@ -111,6 +111,7 @@ void begin() {
 }
 
 bool ready() { return up; }
+bool active() { return up && awake; }
 
 void sleep() {
   awake = false;

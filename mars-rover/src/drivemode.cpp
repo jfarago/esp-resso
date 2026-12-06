@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "config.h"
 #include "distance.h"
+#include "headinghold.h"
 #include "imu.h"
 #include "light.h"
 #include "mission.h"
@@ -90,6 +91,7 @@ void enter(Phase p, uint32_t now) {
   phaseStart = now;
   phaseYaw = imu::yawTotal();
   alignDone = false;
+  if (p == Phase::Forward) headinghold::capture();
   stuckInit = false;
   prevMm = -1;
   applyPhase();
@@ -168,6 +170,13 @@ void angleStep(uint32_t now) {
       } else if (imu::yawTotal() >= phaseYaw + EXPLORE_LOOK_DEG || t >= 12 * EXPLORE_LOOK_MS) {
         finishLook(now);
       }
+      break;
+    case Phase::Forward:
+      // Open-loop wheels drift; trim them toward the heading the phase started on. While seek is deliberately
+      // steering toward light the target follows the rover instead, so the two don't fight.
+      if (steerL < 1 || steerR < 1) headinghold::capture();
+      headinghold::apply((mode == Mode::Seek ? SEEK_SPEED : EXPLORE_SPEED) * steerL,
+                         (mode == Mode::Seek ? SEEK_SPEED : EXPLORE_SPEED) * steerR);
       break;
     case Phase::Scan:
       if (turnDir * (phaseYaw - imu::yawTotal()) >= SEEK_SCAN_DEG || t >= SEEK_SCAN_TIMEOUT_MS) {
@@ -294,6 +303,7 @@ void loop(uint32_t now) {
   if (paused) {
     paused = false;
     stuckInit = false;  // motors were stopped, restart the no-progress window
+    headinghold::capture();
     applyPhase();
   }
 

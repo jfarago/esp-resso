@@ -42,7 +42,7 @@ Climb detection is a heuristic on the front distance jump (`CLIMB_JUMP_MM`).
 - **Rollover / high-tilt safety** *(done, `safety.cpp`)*: roll or pitch beyond about 45 degrees for more than a moment stops the motors, logs `FAULT: tipped over` to the mission log, and refuses to drive until upright again. A flipped rover spinning its wheels wastes battery.
 - **Slope awareness for Seek:** panel output depends on tilt toward the light; log pitch/roll with the lux readings.
 
-### Straight driving
+### Straight driving *(heading hold done; KP/KD need tuning on the rover)*
 Both sides are open-loop so the rover drifts.
 - **Heading hold:** while driving forward, trim the left/right power from the heading error (a small P controller). Straight lines become straight, odometer drift shrinks, and the rear/front distance readings stay along the same path.
 - Same controller can drive **arcs of known angle** for seek steering instead of just scaling wheel power.
@@ -91,7 +91,7 @@ Dead-reckon from the start/best-light spot with the IMU heading and gated distan
 1. ~~Foundation: bias calibration, axis mapping, `imu::loop`, heading/pitch/roll in the `imu` command.~~ Done.
 2. ~~Tip-over safety and bump detection (small, protective, shows up in the log).~~ Done.
 3. ~~Gyro-based turns in `Turn` / `Look`, then exact 360 degree scan in Seek.~~ Done, untuned.
-4. Heading-hold straight driving.
+4. ~~Heading-hold straight driving.~~ Done, untuned.
 5. IMU-gated odometer and stuck detection, then retire the timed constants.
 6. Wake on motion/tap, dead reckoning and home, which need INT wired or more experiments.
 

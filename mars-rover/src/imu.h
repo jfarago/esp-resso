@@ -11,6 +11,7 @@ struct Sample {
 };
 
 void begin();               // Wire must already be started; logs and stays disabled if the sensor is missing
+bool active();              // ready and awake: heading, tilt and yawTotal are being updated
 bool ready();               // sensor responded at begin()
 bool read(Sample& s);       // latest sample in the body frame; false if not ready or the read fails
 void loop(uint32_t now);    // call every pass: reads at ~50 Hz while awake and updates the values below

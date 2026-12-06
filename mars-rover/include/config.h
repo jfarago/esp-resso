@@ -55,6 +55,14 @@ constexpr uint32_t TIP_MS = 500;
 constexpr float RIGHT_DEG = 30.0f;
 constexpr uint32_t RIGHT_MS = 1000;
 
+// Heading hold (headinghold.cpp): while driving forward the wheel power is trimmed from the gyro heading error.
+// trim = HOLD_KP x error (deg) - HOLD_KD x yaw rate (deg/s), limited to HOLD_MAX; it slows the wheel on the side
+// to turn toward. Raise KP if it still drifts, lower it if it weaves; KD damps the weaving.
+constexpr float HOLD_KP = 0.02f;
+constexpr float HOLD_KD = 0.002f;
+constexpr float HOLD_MAX = 0.5f;
+constexpr uint32_t HOLD_EVERY_MS = 20;
+
 // Bump detection: while driving forward, an accel spike of BUMP_G (away from its slow average) is a collision.
 // Ignored for BUMP_SETTLE_MS after the motors change, since starting and stopping jerk the chassis. Tuned from `imu live` peaks:
 // free driving peaks at 0.04 to 0.15 g, a wall hit gave 0.71 g. Raise it if normal driving logs false bumps.
