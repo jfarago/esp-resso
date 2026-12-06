@@ -32,6 +32,7 @@ float roll();            // positive = right side down. Same filter
 float yawRate();         // deg/s, positive = turning left
 float accelMagnitude();  // g, about 1 at rest
 float jolt();            // largest accel deviation from its slow average (g) since the last call, then resets
+float joltDisplay();     // same peak, but a separate accumulator for `imu live`, so it never steals from jolt()
 float vibration();       // g RMS of the accel minus its slow average, over about 0.5 s
 
 }  // namespace imu

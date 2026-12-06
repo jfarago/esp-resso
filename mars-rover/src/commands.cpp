@@ -435,8 +435,9 @@ void loop(uint32_t now) {
       netlog::out.println("imu live: done");
     } else if ((int32_t)(now - imuLiveNext) >= 0) {
       imuLiveNext = now + IMU_LIVE_EVERY_MS;
-      netlog::out.printf("imu: head %+7.1f pitch %+6.1f roll %+6.1f yaw %+6.1f deg/s vib %.3f g |a| %.2f g\n", imu::heading(), imu::pitch(),
-                         imu::roll(), imu::yawRate(), imu::vibration(), imu::accelMagnitude());
+      netlog::out.printf("imu: head %+7.1f pitch %+6.1f roll %+6.1f yaw %+6.1f deg/s vib %.3f g peak %.2f g (bump at %.2f) |a| %.2f g\n", imu::heading(),
+                         imu::pitch(), imu::roll(), imu::yawRate(), imu::vibration(), imu::joltDisplay(), BUMP_G,
+                         imu::accelMagnitude());
     }
   }
 

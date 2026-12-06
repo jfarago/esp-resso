@@ -56,9 +56,9 @@ constexpr float RIGHT_DEG = 30.0f;
 constexpr uint32_t RIGHT_MS = 1000;
 
 // Bump detection: while driving forward, an accel spike of BUMP_G (away from its slow average) is a collision.
-// Ignored for BUMP_SETTLE_MS after the motors change, since starting and stopping jerk the chassis. Tune from
-// the `bump` values in the log: motor vibration alone must stay well under it.
-constexpr float BUMP_G = 0.6f;
+// Ignored for BUMP_SETTLE_MS after the motors change, since starting and stopping jerk the chassis. Tuned from `imu live` peaks:
+// free driving peaks at 0.04 to 0.15 g, a wall hit gave 0.71 g. Raise it if normal driving logs false bumps.
+constexpr float BUMP_G = 0.4f;
 constexpr uint32_t BUMP_SETTLE_MS = 300;
 constexpr uint32_t BUMP_EVENT_GAP_MS = 3000;  // at most one mission log entry per this long
 constexpr uint32_t BUMP_REACT_MS = 500;       // drive modes only act on a bump this recent

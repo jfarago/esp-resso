@@ -37,7 +37,7 @@ float bias[3] = {0, 0, 0};                  // body frame
 Sample bodyLast;
 
 float headingDeg = 0, pitchDeg = 0, rollDeg = 0, yawRateDps = 0, accelMag = 1, vibeRms = 0;
-float gravLp[3] = {0, 0, 0}, vibeSq = 0, joltPeak = 0;
+float gravLp[3] = {0, 0, 0}, vibeSq = 0, joltPeak = 0, joltShown = 0;
 uint32_t lastMs = 0;
 bool fresh = true;                          // next sample re-seeds the filters from the accelerometer
 
@@ -221,6 +221,7 @@ void loop(uint32_t now) {
     d2 += d * d;
   }
   joltPeak = fmaxf(joltPeak, sqrtf(d2));
+  joltShown = fmaxf(joltShown, sqrtf(d2));
   vibeSq += kv * (d2 - vibeSq);
   vibeRms = sqrtf(vibeSq);
 }
@@ -234,6 +235,11 @@ float accelMagnitude() { return accelMag; }
 float jolt() {
   float j = joltPeak;
   joltPeak = 0;
+  return j;
+}
+float joltDisplay() {
+  float j = joltShown;
+  joltShown = 0;
   return j;
 }
 float vibration() { return vibeRms; }
