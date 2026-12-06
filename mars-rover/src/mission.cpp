@@ -62,7 +62,7 @@ void append(const char* line) {
 }
 
 void summaryText(char* buf, size_t n) {
-  int len = snprintf(buf, n, "%.0f in, %lu obstacles", totals.inches, (unsigned long)totals.obstacles);
+  int len = snprintf(buf, n, "%.0f ft, %lu obstacles", totals.inches, (unsigned long)totals.obstacles);
   if (totals.vMax > 0 && len > 0 && (size_t)len < n)
     snprintf(buf + len, n - len, ", battery %.2f-%.2f V", totals.vMin, totals.vMax);
 }

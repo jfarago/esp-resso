@@ -47,7 +47,7 @@ void help() {
       "  m <left> <right> <ms>   both sides, signed -100..100\n"
       "  d <speed> <inches>      drive a distance (negative inches = backward), uses calibration\n"
       "  cal <speed> <ms> <in>   calibrate: you drove <speed>% for <ms> and it went <in> inches\n"
-      "  odo [reset]             distance travelled estimate\n"
+      "  odo [reset]             distance travelled estimate (mission feet: 1 real inch = 1 ft)\n"
       "  sol                     mission sol, sol clock and today's totals\n"
       "  log [n]                 last n mission log entries (default 20)\n"
       "  log sol <n>             mission log entries from sol n\n"
@@ -76,7 +76,7 @@ bool parseFloat(const char* tok, float& v) {
 
 void printOdo() {
   float l = odometer::leftIn(), r = odometer::rightIn();
-  netlog::out.printf("odo: net %.1f in (L %.1f, R %.1f), total %.1f in, cal %.2f in/s at 100%%\n",
+  netlog::out.printf("odo: net %.1f ft (L %.1f, R %.1f), total %.1f ft, cal %.2f in/s at 100%%\n",
                      (l + r) / 2, l, r, odometer::totalIn(), odometer::inchesPerSecFull());
 }
 

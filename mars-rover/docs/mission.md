@@ -21,6 +21,8 @@
 LittleFS on the default `spiffs` partition: `/log.txt` and `/log.old`, 64 KB each; the older one is dropped. Landing time and sol totals are in NVS (`mission` namespace). The first boot formats the partition. A USB full erase removes everything.
 
 ## Distance
+For fun, `odo` and the sol totals show each real inch as one foot (`ft`). Commands that take a distance (`d`, `cal`, `buf`) still use real inches. Log entries saved before this change keep `in`.
+
 `odometer.cpp` follows every motor power change, so manual moves, explore and seek all count. Spinning in place adds nothing. It is open-loop: arcs are rough, and a stuck rover's spinning wheels still count.
 
 ## Testing on the rover

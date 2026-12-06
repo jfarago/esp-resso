@@ -3,6 +3,8 @@
 #pragma once
 #include <stdint.h>
 
+// Values are real inches. `odo` and the sol totals display them as "mission feet" (1 inch = 1 ft).
+
 namespace odometer {
 
 void begin();                              // loads totals and calibration; call before the motors run
