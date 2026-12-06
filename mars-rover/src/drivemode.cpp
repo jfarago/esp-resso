@@ -158,12 +158,26 @@ void loop(uint32_t now) {
   if (!active()) return;
 
   if (phase == Phase::Backup && !paused) {
-    if (now - phaseStart >= EXPLORE_BACKUP_MS) {
+    // Watch the rear sensor while reversing; without one (or if it fails) reverse blind for a short, fixed time.
+    bool done = now - phaseStart >= EXPLORE_BACKUP_MS;
+    if (!done && distance::ready(distance::Side::Back) && now - lastReadMs >= EXPLORE_READ_MS) {
+      lastReadMs = now;
+      int mm = distance::readMm(distance::Side::Back);
+      float behind = distance::clearanceIn(mm, distance::Side::Back);
+      if (mm < 0) {
+        log("rear sensor read failed, ending backup");
+        done = true;
+      } else if (behind < distance::bufferIn()) {
+        log("obstacle behind, %.1f in clear, ending backup", behind);
+        done = true;
+      }
+    }
+    if (done) {
       turnDir = 1;  // sweep right first
       lookBestR = lookBestL = -1000;
       enter(Phase::Look, now);
     }
-    return;  // no sensor behind: reverse blind for a short, fixed time
+    return;
   }
   if (now - lastReadMs < EXPLORE_READ_MS) return;
   lastReadMs = now;

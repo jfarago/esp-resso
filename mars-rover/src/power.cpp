@@ -2,12 +2,13 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <Wire.h>
-#include <driver/gpio.h>
 #include <esp_sleep.h>
 #include "config.h"
 #include "distance.h"
 #include "drivemode.h"
+#include "imu.h"
 #include "light.h"
+#include "mux.h"
 #include "net.h"
 #include "netlog.h"
 
@@ -19,7 +20,8 @@ uint32_t lastActiveMs = 0;
 bool idle = false;
 bool forced = false;
 uint32_t wifiWakes = 0;
-bool sensorsPowered = false;
+bool sensorsAwake = false;  // sensors are measuring (not in their low-power modes)
+bool initialized = false;   // Wire is started and the sensors have had one bring-up attempt
 
 }  // namespace
 
@@ -45,41 +47,45 @@ uint32_t takeWifiWakes() {
 
 namespace {
 
-void sensorsOff() {
-  // Let go of the I2C pins first so they can't feed the unpowered sensors.
-  Wire.end();
-  pinMode(PIN_I2C_SDA, INPUT);
-  pinMode(PIN_I2C_SCL, INPUT);
-  pinMode(PIN_PERIPH_PWR, OUTPUT);
-  digitalWrite(PIN_PERIPH_PWR, LOW);
-  gpio_sleep_sel_dis((gpio_num_t)PIN_PERIPH_PWR);  // stay driven LOW during light sleep
-  gpio_hold_en((gpio_num_t)PIN_PERIPH_PWR);        // and through deep sleep
-  sensorsPowered = false;
+// The sensors stay powered (from the mux board), so "off" means each one's own low-power mode.
+void sensorsSleep() {
+  if (!sensorsAwake) return;
+  light::sleep();
+  imu::sleep();
+  mux::deselect();
+  sensorsAwake = false;
 }
+
+bool allReady() { return mux::ready() && distance::ready() && light::ready() && imu::ready(); }
 
 }  // namespace
 
 void sensorsWake() {
-  if (sensorsPowered) {
-    if ((distance::ready() && light::ready()) || drivemode::active()) return;
-    sensorsOff();
-    delay(PERIPH_PWR_SETTLE_MS);
+  if (sensorsAwake) {
+    if (allReady() || drivemode::active()) return;
+    // Something failed to start earlier: try the whole bring-up again, resetting the mux first.
+  } else if (initialized && allReady()) {
+    light::wake();
+    imu::wake();
+    sensorsAwake = true;
+    delay(LIGHT_FIRST_READ_MS);  // a BH1750 reads 0 until its first measurement finishes
+    return;
   }
-  gpio_hold_dis((gpio_num_t)PIN_PERIPH_PWR);
-  pinMode(PIN_PERIPH_PWR, OUTPUT);
-  gpio_set_drive_capability((gpio_num_t)PIN_PERIPH_PWR, GPIO_DRIVE_CAP_3);
-  gpio_sleep_sel_dis((gpio_num_t)PIN_PERIPH_PWR);  // keep driving HIGH during light sleep
-  digitalWrite(PIN_PERIPH_PWR, HIGH);
-  delay(PERIPH_PWR_SETTLE_MS);
-  sensorsPowered = true;
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
-  distance::begin();
-  light::begin();
-  delay(LIGHT_FIRST_READ_MS);  // a BH1750 reads 0 until its first measurement finishes
+  if (!initialized) {
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
+    initialized = true;
+  }
+  if (mux::begin()) {
+    distance::begin();
+    light::begin();
+  }
+  imu::begin();  // on the main bus, independent of the mux
+  sensorsAwake = true;
+  delay(LIGHT_FIRST_READ_MS);
 }
 
 void deepSleepQuiet(uint32_t ms) {
-  sensorsOff();
+  sensorsSleep();
   esp_sleep_enable_timer_wakeup((uint64_t)ms * 1000);
   esp_deep_sleep_start();
 }
@@ -114,7 +120,7 @@ void loop(uint32_t now, bool busy) {
                        forced ? "sleep mode" : "idle", (unsigned long)(POWER_SLEEP_TIMER_MS / 1000));
   }
 
-  if (sensorsPowered) sensorsOff();  // stay off across wakes; sensorsWake() restores them on demand
+  sensorsSleep();  // stay in low-power mode across wakes; sensorsWake() restores them on demand
 
   Serial.flush();
   esp_sleep_enable_timer_wakeup((uint64_t)POWER_SLEEP_TIMER_MS * 1000);

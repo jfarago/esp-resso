@@ -5,9 +5,11 @@
 #include "config.h"
 #include "distance.h"
 #include "drivemode.h"
+#include "imu.h"
 #include "light.h"
 #include "mission.h"
 #include "motors.h"
+#include "mux.h"
 #include "netlog.h"
 #include "odometer.h"
 #include "power.h"
@@ -53,11 +55,12 @@ void help() {
       "  log sol <n>             mission log entries from sol n\n"
       "  note <text>             add your own mission log entry\n"
       "  mission land [confirm]  start the mission; confirm restarts it and clears the log\n"
-      "  dist                    distance ahead from the VL53L0X\n"
+      "  dist                    distance ahead and behind from the two VL53L0Xs\n"
+      "  imu                     acceleration (g) and rotation (deg/s) from the LSM6DSOX\n"
       "  lux                     left/right light levels from the BH1750s\n"
       "  cfg [reset]             show all saved settings (cal, buf, arc); reset restores defaults\n"
       "  arc [0-2]               show/set how sharply seek steers toward light (saved)\n"
-      "  i2c                     scan the I2C bus (0x23/0x5C = BH1750s, 0x29 = VL53L0X)\n"
+      "  i2c                     scan the I2C bus and each mux channel (0x70 = mux, 0x6A = IMU, 0x23 = BH1750, 0x29 = VL53L0X)\n"
       "  buf [inches]            show/set the clearance kept from obstacles (saved)\n"
       "  explore                 drive around, backing up and turning to avoid obstacles\n"
       "  seek                    find the brightest spot (to recharge), then stop\n"
@@ -184,21 +187,34 @@ void handle(const char* line, uint32_t now) {
   // Any other command (manual driving etc.) takes over from explore/sleep.
   if (drivemode::current() != drivemode::Mode::Stop && strcmp(cmd, "?") && strcmp(cmd, "dist") &&
       strcmp(cmd, "buf") && strcmp(cmd, "arc") && strcmp(cmd, "i2c") && strcmp(cmd, "odo") &&
-      strcmp(cmd, "lux") && strcmp(cmd, "cfg")) {
+      strcmp(cmd, "lux") && strcmp(cmd, "imu") && strcmp(cmd, "cfg")) {
     drivemode::set(drivemode::Mode::Stop, now);
   }
   if (!strcmp(cmd, "i2c")) {
     power::sensorsWake();
     if (n != 0) { netlog::out.println("err: usage: i2c"); return; }
-    int found = 0;
-    for (uint8_t a = 0x08; a < 0x78; a++) {
-      Wire.beginTransmission(a);
-      if (Wire.endTransmission() == 0) {
-        netlog::out.printf("i2c: found 0x%02X\n", a);
-        found++;
+    // The main bus first with every mux channel closed, then each channel on its own. An open channel is
+    // joined onto the main bus, so main-bus devices answer on every channel too: don't list those again.
+    int total = 0;
+    bool onMain[0x78] = {};
+    for (int ch = -1; ch < 8; ch++) {
+      if (ch < 0) mux::deselect();
+      else if (!mux::select(ch)) { netlog::out.printf("i2c: channel %d: mux not answering\n", ch); continue; }
+      char where[16];
+      if (ch < 0) strcpy(where, "main bus");
+      else snprintf(where, sizeof(where), "channel %d", ch);
+      for (uint8_t a = 0x08; a < 0x78; a++) {
+        if (ch >= 0 && onMain[a]) continue;
+        Wire.beginTransmission(a);
+        if (Wire.endTransmission() == 0) {
+          netlog::out.printf("i2c: %s: found 0x%02X\n", where, a);
+          if (ch < 0) onMain[a] = true;
+          total++;
+        }
       }
     }
-    netlog::out.printf("i2c: %d device(s)\n", found);
+    mux::deselect();
+    netlog::out.printf("i2c: %d device(s)\n", total);
     return;
   }
   if (!strcmp(cmd, "lux")) {
@@ -258,12 +274,23 @@ void handle(const char* line, uint32_t now) {
   if (!strcmp(cmd, "dist")) {
     power::sensorsWake();
     if (n != 0) { netlog::out.println("err: usage: dist"); return; }
-    if (!distance::ready()) { netlog::out.println("err: VL53L0X not found (check wiring)"); return; }
-    int mm = distance::readMm();
-    if (mm < 0) netlog::out.println("err: no reading (timeout or out of range)");
-    else if (mm == distance::OUT_OF_RANGE_MM) netlog::out.println("dist: out of range");
-    else netlog::out.printf("dist: %d mm (%.1f in), clearance %.1f in, buffer %.1f in\n", mm,
-                            mm / 25.4f, distance::clearanceIn(mm), distance::bufferIn());
+    for (distance::Side side : {distance::Side::Front, distance::Side::Back}) {
+      const char* name = side == distance::Side::Front ? "front" : "back";
+      if (!distance::ready(side)) { netlog::out.printf("dist %s: VL53L0X not found (check wiring)\n", name); continue; }
+      int mm = distance::readMm(side);
+      if (mm < 0) netlog::out.printf("dist %s: no reading (timeout)\n", name);
+      else if (mm == distance::OUT_OF_RANGE_MM) netlog::out.printf("dist %s: out of range\n", name);
+      else netlog::out.printf("dist %s: %d mm (%.1f in), clearance %.1f in, buffer %.1f in\n", name, mm,
+                              mm / 25.4f, distance::clearanceIn(mm, side), distance::bufferIn());
+    }
+    return;
+  }
+  if (!strcmp(cmd, "imu")) {
+    power::sensorsWake();
+    if (n != 0) { netlog::out.println("err: usage: imu"); return; }
+    imu::Sample s;
+    if (!imu::read(s)) { netlog::out.println("err: LSM6DSOX not ready or read failed (try i2c)"); return; }
+    netlog::out.printf("imu: accel %+.2f %+.2f %+.2f g, gyro %+.1f %+.1f %+.1f deg/s\n", s.ax, s.ay, s.az, s.gx, s.gy, s.gz);
     return;
   }
   if (!strcmp(cmd, "odo")) {

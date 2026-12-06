@@ -5,28 +5,40 @@
 // Pins (XIAO ESP32-C6)
 constexpr int PIN_VBAT = 6;  // battery divider midpoint, GPIO6 (MTCK pad on the back), ADC1_CH6
 
-// Switched 3.3 V for the sensors (BH1750s, right ADDR, VL53L0X): HIGH = on. LOW in light and deep sleep.
-// Total load must stay within what drives it (see docs/hardware.md).
-constexpr int PIN_PERIPH_PWR = 1;  // D1
-constexpr uint32_t PERIPH_PWR_SETTLE_MS = 10;  // wait after power-on before talking to the sensors
-
+// Sensors are powered from the PCA9548 mux board (fed from 3V3) and stay on. In light and deep sleep the
+// firmware puts them in their own low-power modes instead (see power.cpp).
 constexpr uint32_t LIGHT_FIRST_READ_MS = 180;  // BH1750 high-resolution measurement, worst case
 
-// I2C bus (default Wire pins on the XIAO C6), shared by the BH1750 light sensors and the VL53L0X.
+// I2C bus (default Wire pins on the XIAO C6): the PCA9548 mux and the LSM6DSOX IMU sit on it directly, the
+// light and distance sensors are behind the mux, one per channel.
 constexpr int PIN_I2C_SDA = 22;  // D4
 constexpr int PIN_I2C_SCL = 23;  // D5
 constexpr uint32_t I2C_HZ = 400000;
+
+// Adafruit PCA9548 8-channel I2C mux. RST is active low with a pull-up on the board; the firmware pulses it
+// to recover a hung bus. Harmless if left unwired.
+constexpr uint8_t MUX_ADDR = 0x70;  // A0-A2 jumpers open
+constexpr int PIN_MUX_RESET = 2;    // D2
+constexpr uint8_t MUX_CH_LIGHT_LEFT = 0;
+constexpr uint8_t MUX_CH_LIGHT_RIGHT = 1;
+constexpr uint8_t MUX_CH_DIST_FRONT = 2;
+constexpr uint8_t MUX_CH_DIST_BACK = 3;
+// Channels 4-7 are free for more sensors.
+
 constexpr uint16_t DIST_TIMEOUT_MS = 500;  // VL53L0X read timeout
 
-// Distance sensor placement: the VL53L0X reading when the rover's front is touching a wall (measured).
+// Distance sensor placement: the VL53L0X reading when the rover's end is touching a wall (measured).
 // Clearance = reading - offset. The buffer is how much clearance to keep from obstacles; this is only
 // the default, change it at runtime with the `buf` command (saved to flash).
-constexpr int DIST_SENSOR_OFFSET_MM = 58;
+constexpr int DIST_SENSOR_OFFSET_MM = 58;       // front sensor
+constexpr int DIST_BACK_SENSOR_OFFSET_MM = 58;  // rear sensor. TODO: measure with the rear touching a wall (`dist`)
 constexpr float DIST_BUFFER_IN = 5.0f; // originally 1.0f, increased for more clearance
 
-// BH1750 light sensors on the shared I2C bus: left ADDR open/GND, right ADDR to 3V3 (docs/hardware.md).
-constexpr uint8_t LIGHT_ADDR_LEFT = 0x23;
-constexpr uint8_t LIGHT_ADDR_RIGHT = 0x5C;
+// BH1750 light sensors, one per mux channel, so both use the default address (ADDR open/GND).
+constexpr uint8_t LIGHT_ADDR = 0x23;
+
+// LSM6DSOX 6-axis IMU on the main bus (not behind the mux). 0x6A default, 0x6B with the SDO/ADDR pad bridged.
+constexpr uint8_t IMU_ADDR = 0x6A;
 
 // Seek mode (find the brightest spot to recharge, see drivemode.cpp). Spins to scan, aligns on the
 // brightest direction, then drives toward the brighter side, stopping once brightness stops improving.

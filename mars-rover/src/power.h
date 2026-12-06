@@ -21,9 +21,10 @@ void setForced(bool forced);
 // Same, but touches nothing else (no Wi-Fi/log flush): for use before net::begin() at boot.
 [[noreturn]] void deepSleepQuiet(uint32_t ms);
 
-// Powers the sensors (PIN_PERIPH_PWR) and sets up I2C and both sensor drivers. Call before using any
-// of them: at boot, and again later because light and deep sleep switch them off. Does nothing if they
-// are already up; if a sensor failed to start, power-cycles and retries (unless the rover is driving).
+// Brings the sensors out of their low-power modes (they stay powered from the mux board), and the first
+// time starts I2C and sets up the mux and all sensor drivers. Call before using any sensor: at boot, and
+// again later because light and deep sleep put them in low-power mode. Does nothing if they are already
+// awake; if one failed to start, resets the mux and retries (unless the rover is driving).
 void sensorsWake();
 
 // True once the rover has been idle long enough that it is cycling through light sleep.
